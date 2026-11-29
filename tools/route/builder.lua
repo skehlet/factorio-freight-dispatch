@@ -1,0 +1,211 @@
+-- Claude's route builder for Freight Dispatch. Sent over RCON by run.ps1, which puts
+--   local BP = <tools/route/blueprints.lua>   and   local ARGS = {...}
+-- in front of this file. It runs as `/sc __freight-dispatch__ ...`, inside the mod's Lua
+-- state, and must stay self-contained: nothing here may be left in globals or put
+-- functions into storage (a late-joining client would desync).
+--
+-- Geometry (see .claude/skills/factorio-coplay/track-layout.md): every roundabout is Steve's ring, centred on odd,odd
+-- tiles. A blueprint is stamped at a ring centre with an exit direction 0=N 1=E 2=S 3=W.
+-- blueprints.lua stores every piece with its exit pointing east, so the stamp rotates by
+-- k = dir - 1 clockwise quarter turns: offset (x, y) -> (-y, x) per turn, direction +4.
+--
+-- ARGS.action:
+--   "plan"  -> checks the route, draws it on the map for a while, prints a report
+--   "build" -> places ghosts (landfill first) and queues them for the mod to build and charge
+-- ARGS.route = { nodes = { {x=, y=, stamps = { {bp, dir}, ... } }, ... },
+--                legs = { {from = i, to = j}, ... } }   (legs are straight N-S or E-W)
+-- ARGS.signal_every (default 68) rail-signal spacing along artery straights.
+
+local P = rcon and rcon.print or game.print
+local surf = game.surfaces.freight or game.surfaces[1]
+local force = game.forces.player
+local EIGHT = { ["straight-rail"] = true, ["half-diagonal-rail"] = true }
+local SIGNAL_EVERY = ARGS.signal_every or 68
+local TRAIN = 34 -- a 4-car train is 28 tiles; keep a little slack
+
+local function rot(x, y, k)
+  for _ = 1, k % 4 do x, y = -y, x end
+  return x, y
+end
+local function rdir(name, d, k)
+  return (d + 4 * k) % (EIGHT[name] and 8 or 16)
+end
+local DV = { [0] = { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } }
+
+local items = {} -- planned entities {name, x, y, d}
+local seen = {}
+local function add(name, x, y, d)
+  local key = name .. "|" .. x .. "|" .. y .. "|" .. d
+  if seen[key] then return end
+  seen[key] = true
+  items[#items + 1] = { name, x, y, d }
+end
+
+local function stamp(bpkey, cx, cy, dir)
+  local bp = BP[bpkey]
+  if not bp then error("unknown blueprint " .. tostring(bpkey)) end
+  local k = (dir - 1) % 4
+  for _, e in pairs(bp.ents) do
+    local x, y = rot(e[2], e[3], k)
+    add(e[1], cx + x, cy + y, rdir(e[1], e[4], k))
+  end
+end
+
+local function tip_of(node, dir)
+  for _, s in pairs(node.stamps) do
+    if s[2] == dir then
+      local t = BP[s[1]].tip
+      if not t then error("blueprint " .. s[1] .. " has no double-track exit") end
+      return t
+    end
+  end
+  error(("node at %d,%d has no exit facing %d"):format(node.x, node.y, dir))
+end
+
+local problems = {}
+local function problem(s) problems[#problems + 1] = s end
+
+-- Artery between two ring centres on one line: straights on both tracks, rail signals
+local function leg(a, b)
+  local dx, dy = b.x - a.x, b.y - a.y
+  if dx ~= 0 and dy ~= 0 then error("legs must be straight N-S or E-W") end
+  local dir = (dx > 0 and 1) or (dx < 0 and 3) or (dy > 0 and 2) or 0
+  local dist = math.abs(dx + dy)
+  local ta, tb = tip_of(a, dir), tip_of(b, (dir + 2) % 4)
+  if dist < ta + tb + 2 then problem(("roundabouts at %d,%d and %d,%d are %d apart, need %d"):format(a.x, a.y, b.x, b.y, dist, ta + tb + 2)) end
+  local k = (dir - 1) % 4
+  for x = ta + 2, dist - tb - 2, 2 do
+    for _, y in pairs({ -4, 4 }) do
+      local wx, wy = rot(x, y, k)
+      add("straight-rail", a.x + wx, a.y + wy, rdir("straight-rail", 4, k))
+    end
+  end
+  local n = 0
+  for x = ta + 0.5 + SIGNAL_EVERY, dist - tb - TRAIN, SIGNAL_EVERY do
+    local wx, wy = rot(x, 5.5, k)
+    add("rail-signal", a.x + wx, a.y + wy, rdir("rail-signal", 12, k))
+    wx, wy = rot(x, -5.5, k)
+    add("rail-signal", a.x + wx, a.y + wy, rdir("rail-signal", 4, k))
+    n = n + 1
+  end
+  return dist, n
+end
+
+local route = ARGS.route
+for _, node in pairs(route.nodes) do
+  if node.x % 2 ~= 1 or node.y % 2 ~= 1 then problem(("ring centre %d,%d must be odd,odd"):format(node.x, node.y)) end
+  for _, s in pairs(node.stamps) do stamp(s[1], node.x, node.y, s[2]) end
+end
+-- no overlapping roundabouts: any two ring centres at least two radii plus a margin apart
+for i = 1, #route.nodes do
+  for j = i + 1, #route.nodes do
+    local a, b = route.nodes[i], route.nodes[j]
+    if math.max(math.abs(a.x - b.x), math.abs(a.y - b.y)) < 50 then problem(("roundabouts %d and %d overlap or are too close"):format(i, j)) end
+  end
+end
+local total_len, total_sig = 0, 0
+for _, l in pairs(route.legs) do
+  local d, n = leg(route.nodes[l.from], route.nodes[l.to])
+  total_len, total_sig = total_len + d, total_sig + n
+end
+
+-- Prices: the mod's own table when we can reach it
+local C = package.loaded["scripts.config"]
+local PRICE = (C and C.PRICES) or { rail = 50, ["rail-signal"] = 150, ["rail-chain-signal"] = 200, ["train-stop"] = 1200, landfill = 250 }
+
+local WATER = {}
+for _, n in pairs({ "water", "deepwater", "water-green", "deepwater-green", "water-shallow", "water-mud", "water-wube" }) do
+  if prototypes.tile[n] then WATER[#WATER + 1] = n end
+end
+
+-- Check every item against the map
+local existing, new, cost, blocked, water_tiles, trees = 0, {}, 0, {}, {}, 0
+local wkeys = {}
+local fish = {}
+for _, it in pairs(items) do
+  local name, x, y, d = it[1], it[2], it[3], it[4]
+  local same = surf.find_entities_filtered{ position = { x, y }, radius = 0.1, name = name, force = force }
+  local ghost = surf.find_entities_filtered{ position = { x, y }, radius = 0.1, ghost_name = name, force = force }
+  local dupe = false
+  for _, e in pairs(same) do if rdir(name, e.direction, 0) == d then dupe = true end end
+  for _, e in pairs(ghost) do if rdir(name, e.direction, 0) == d then dupe = true end end
+  if dupe then
+    existing = existing + 1
+  else
+    new[#new + 1] = it
+    local proto = prototypes.entity[name]
+    local itp = proto.items_to_place_this[1]
+    cost = cost + (PRICE[itp.name] or 0) * (itp.count or 1)
+    -- what is under it
+    local box = proto.collision_box
+    local w = math.max(box.right_bottom.x - box.left_top.x, box.right_bottom.y - box.left_top.y) / 2
+    local area = { { x - w, y - w }, { x + w, y + w } }
+    for _, t in pairs(surf.find_tiles_filtered{ area = area, name = WATER }) do
+      local key = t.position.x .. "," .. t.position.y
+      if not wkeys[key] then wkeys[key] = true water_tiles[#water_tiles + 1] = t.position end
+    end
+    for _, e in pairs(surf.find_entities_filtered{ area = area }) do
+      if e.type == "tree" or (e.type == "simple-entity" and e.force.name == "neutral") then
+        trees = trees + 1
+      elseif e.type == "fish" then
+        fish[#fish + 1] = e
+      elseif e.type ~= "character" and e.type ~= "radar" and e.name ~= "entity-ghost" and e.name ~= "tile-ghost"
+        and not (e.type:find("rail") or e.type == "train-stop") then
+        blocked[#blocked + 1] = ("%s at %.1f,%.1f (under %s)"):format(e.name, e.position.x, e.position.y, name)
+      end
+    end
+  end
+end
+cost = cost + #water_tiles * (PRICE.landfill or 250)
+
+P(("route: %d roundabout stamps, %d tiles of artery, %d signal pairs"):format(#route.nodes, total_len, total_sig))
+P(("pieces: %d planned, %d already there, %d new; water tiles %d; trees/rocks ~%d"):format(#items, existing, #new, #water_tiles, trees))
+P(("cost estimate: $%d (rails and signals $%d, landfill $%d, clearing ~$%d); money now $%d"):format(
+  cost + trees * 10, cost - #water_tiles * (PRICE.landfill or 250), #water_tiles * (PRICE.landfill or 250), trees * 10, storage.money or 0))
+for _, s in pairs(problems) do P("PROBLEM: " .. s) end
+for i, s in pairs(blocked) do if i <= 15 then P("BLOCKED: " .. s) end end
+if #blocked > 15 then P("BLOCKED: ... " .. (#blocked - 15) .. " more") end
+
+if ARGS.action == "plan" then
+  local ttl = (ARGS.show_minutes or 10) * 3600
+  local col = { r = 1, g = 0.55, b = 0, a = 0.9 }
+  for _, mode in pairs({ "game", "chart" }) do
+    for _, l in pairs(route.legs) do
+      local a, b = route.nodes[l.from], route.nodes[l.to]
+      rendering.draw_line{ surface = surf, from = { a.x, a.y }, to = { b.x, b.y }, color = col, width = mode == "chart" and 6 or 4,
+        time_to_live = ttl, render_mode = mode, draw_on_ground = true }
+    end
+    for _, n in pairs(route.nodes) do
+      rendering.draw_circle{ surface = surf, target = { n.x, n.y }, radius = 15, color = col, width = mode == "chart" and 6 or 4,
+        filled = false, time_to_live = ttl, render_mode = mode, draw_on_ground = true }
+    end
+  end
+  return
+end
+
+if ARGS.action ~= "build" then return end
+if #problems > 0 or #blocked > 0 then P("not building: fix the problems above first") return end
+local q = storage.ghost_queue
+local made, failed = 0, 0
+for _, e in pairs(fish) do if e.valid then e.destroy() end end
+for _, t in pairs(water_tiles) do
+  local g = surf.create_entity{ name = "tile-ghost", inner_name = "landfill", position = { t.x + 0.5, t.y + 0.5 }, force = force }
+  if g then q[#q + 1] = { ghost = g, tries = 0 } else failed = failed + 1 end
+end
+-- rails first, then signals and stops (signals need their rail to exist)
+table.sort(new, function(a, b)
+  local ra, rb = a[1]:find("rail$") and 0 or 1, b[1]:find("rail$") and 0 or 1
+  return ra < rb
+end)
+for _, it in pairs(new) do
+  local g = surf.create_entity{ name = "entity-ghost", inner_name = it[1], position = { it[2], it[3] }, direction = it[4], force = force }
+  if g then
+    q[#q + 1] = { ghost = g, tries = 0 }
+    made = made + 1
+  else
+    failed = failed + 1
+    if failed <= 10 then P(("could not place ghost %s at %g,%g dir %d"):format(it[1], it[2], it[3], it[4])) end
+  end
+end
+P(("queued %d ghosts and %d landfill tiles (%d failed)"):format(made, #water_tiles, failed))
+if ARGS.announce then game.print("[color=orange]Claude:[/color] " .. ARGS.announce) end
