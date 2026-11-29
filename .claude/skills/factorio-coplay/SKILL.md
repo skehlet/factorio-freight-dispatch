@@ -61,5 +61,26 @@ measured geometry; follow it, don't invent your own layouts.
 - Crossing existing track = a new roundabout placed so every exit has room for a 4-car train;
   removing his track needs his explicit OK on the plan.
 - No overlapping roundabouts; keep at least the short-exit spacing.
-- Not yet built: automatic route finding (corners and staircases chosen by the builder), and
-  crossings. Both were discussed as the way to generalise this.
+- Not yet built: automatic route finding (corners and staircases chosen by the builder).
+- **Cutting a roundabout into an existing artery** works since 2026-11-29: give the node
+  `insert = true` and stamp `exit2` for both artery directions plus the new exits (see the
+  shortcuts route). On build it removes every rail and signal within 47 tiles of the centre
+  that the plan doesn't contain, and refuses while a train is inside that box. Place it so both
+  artery exits are long (94 from the neighbouring rings) and keep the artery on the same
+  centre line. The plan prints what it will remove: about 42 straights per ring plus the
+  artery signals that fall inside. Steve asked for shortcuts himself; otherwise show the plan
+  and get his OK before removing his track.
+- **Checking a route:** `request_train_path{starts = {{rail = stop.connected_rail, direction = d}},
+  goals = {{train_stop = other}}, type = "path", return_path = true}`, trying both directions.
+  A bare stop entity in `goals` silently finds nothing when `starts` is given. Compare path
+  lengths before (on live) and after (on the copy), and check that every dual-track rail on the
+  path is on the right-hand track.
+- **Signals:** after every build run `.\tools\fd-rcon.ps1 -File tools\route\sigcheck.lua`. It
+  checks that every rail signal's block holds the longest train and that no signal guards
+  nothing (left over or backwards), and lists the shortest blocks. Roundabout exits are 31;
+  anything under the train length (27 for his 4-car trains) needs fixing. A signal may sit on
+  the last rail of the block *behind* it (it's then in that rail's `get_outbound_signals`), so
+  look one rail across for the block it guards.
+- **Test server on a copy:** start from `fd-host\server-settings.json` with `auto_pause` false
+  (a minimal settings file fails with `Key "description" not found`), its own write-data
+  folder, `--port 34199 --rcon-bind 127.0.0.1:27016`, and the same mods folder and RCON password.

@@ -14,6 +14,8 @@
 --   "build" -> places ghosts (landfill first) and queues them for the mod to build and charge
 -- ARGS.route = { nodes = { {x=, y=, stamps = { {bp, dir}, ... } }, ... },
 --                legs = { {from = i, to = j}, ... } }   (legs are straight N-S or E-W)
+--   A node with insert = true is a new roundabout cut into an existing artery: stamp exits for
+--   both artery directions too; old rails and signals in its footprint are removed on build.
 -- ARGS.signal_every (default 68) rail-signal spacing along artery straights.
 
 local P = rcon and rcon.print or game.print
@@ -158,6 +160,33 @@ for _, it in pairs(items) do
 end
 cost = cost + #water_tiles * (PRICE.landfill or 250)
 
+-- Roundabouts inserted into an existing artery (node.insert = true, stamped with exits for both
+-- artery directions plus the new ones): every rail or signal within the ring and its exits
+-- (47 tiles of the centre) that the plan doesn't contain is removed before building. The
+-- artery's own straights out at the exits match planned pieces and stay.
+local function key(name, x, y, d)
+  local function f(v) v = math.floor(v * 2 + 0.5) / 2 if v == 0 then v = 0 end return ("%.1f"):format(v) end
+  return name .. "|" .. f(x) .. "|" .. f(y) .. "|" .. d
+end
+local planned = {}
+for _, it in pairs(items) do planned[key(it[1], it[2], it[3], it[4])] = true end
+local RAILS = { "straight-rail", "curved-rail-a", "curved-rail-b", "half-diagonal-rail", "rail-signal", "rail-chain-signal" }
+local remove, remove_n, busy = {}, {}, {}
+for _, node in pairs(route.nodes) do
+  if node.insert then
+    local area = { { node.x - 47, node.y - 47 }, { node.x + 47, node.y + 47 } }
+    for _, e in pairs(surf.find_entities_filtered{ area = area, force = force, type = RAILS }) do
+      if not planned[key(e.name, e.position.x, e.position.y, rdir(e.name, e.direction, 0))] then
+        remove[#remove + 1] = e
+        remove_n[e.name] = (remove_n[e.name] or 0) + 1
+      end
+    end
+    for _, t in pairs(surf.find_entities_filtered{ area = area, type = { "locomotive", "cargo-wagon" } }) do
+      busy[#busy + 1] = ("train %d at %d,%d"):format(t.train.id, t.position.x, t.position.y)
+    end
+  end
+end
+
 P(("route: %d roundabout stamps, %d tiles of artery, %d signal pairs"):format(#route.nodes, total_len, total_sig))
 P(("pieces: %d planned, %d already there, %d new; water tiles %d; trees/rocks ~%d"):format(#items, existing, #new, #water_tiles, trees))
 P(("cost estimate: $%d (rails and signals $%d, landfill $%d, clearing ~$%d); money now $%d"):format(
@@ -165,6 +194,11 @@ P(("cost estimate: $%d (rails and signals $%d, landfill $%d, clearing ~$%d); mon
 for _, s in pairs(problems) do P("PROBLEM: " .. s) end
 for i, s in pairs(blocked) do if i <= 15 then P("BLOCKED: " .. s) end end
 if #blocked > 15 then P("BLOCKED: ... " .. (#blocked - 15) .. " more") end
+if #remove > 0 then
+  local s = {} for n, c in pairs(remove_n) do s[#s + 1] = c .. " " .. n end
+  P("removing for inserted roundabouts: " .. table.concat(s, ", "))
+end
+for _, s in pairs(busy) do P("TRAIN IN THE WAY: " .. s .. " (inserted roundabout footprint)") end
 
 if ARGS.action == "plan" then
   local ttl = (ARGS.show_minutes or 10) * 3600
@@ -185,6 +219,8 @@ end
 
 if ARGS.action ~= "build" then return end
 if #problems > 0 or #blocked > 0 then P("not building: fix the problems above first") return end
+if #busy > 0 then P("not building: a train is inside an inserted roundabout's footprint; try again in a moment") return end
+for _, e in pairs(remove) do if e.valid then e.destroy() end end
 local q = storage.ghost_queue
 local made, failed = 0, 0
 for _, e in pairs(fish) do if e.valid then e.destroy() end end
