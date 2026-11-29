@@ -13,10 +13,13 @@ measured geometry; follow it, don't invent your own layouts.
 ## Connecting
 
 - Server: `powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\fd.ps1 host [-Save <name.zip>]`
-  copies the save to `<name> MP.zip` and opens a server window (game port **34198**, because his
-  open client holds 34197; RCON 127.0.0.1:27015; password in `%TEMP%\fd-host\rcon-password.txt`).
-  He joins with Multiplayer > Connect to address > `localhost:34198`. He may already be hosting:
-  check for a `factorio.exe` whose command line has `fd-host` before starting another.
+  copies the save to `<name> MP.zip` and runs the server in the foreground of that terminal, so
+  Ctrl+C there saves and stops it (game port **34198**, because his open client holds 34197; RCON
+  127.0.0.1:27015; password in `%TEMP%\fd-host\rcon-password.txt`). From Claude's own tools use
+  `-Background` (hidden, since a server with no stdin quits at once). `.\tools\fd.ps1 stop` saves and
+  stops it from anywhere; it's his game, so stop it only when he asks. Consoles launched from the
+  app's Terminal panel are hidden, which is why there's no separate server window. He joins with
+  Multiplayer > Connect to address > `localhost:34198`. `host` refuses to start a second server.
 - His in-game name is **skehlet** (admin via `server-adminlist.json`).
 - Commands: `.\tools\fd-rcon.ps1 "/sc rcon.print(...)"`, or `-File x.lua`, which runs the file
   **inside freight-dispatch's Lua state** (`/sc __freight-dispatch__ ...`) so `storage` is the

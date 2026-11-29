@@ -6,21 +6,23 @@ Freight Dispatch dev helper (Windows PowerShell 5.1).
                                              Copy of the user's save (newest by default) + tools\fd-debug,
                                              prints FDDUMP / FDSNAP lines
   .\tools\fd.ps1 install                     Copy freight-dispatch\ into the user's Factorio mods folder
-  .\tools\fd.ps1 host [-Save <name.zip>] [-NoPause]
+  .\tools\fd.ps1 host [-Save <name.zip>] [-NoPause] [-Background]
                                              Dedicated LAN server on a copy of the save ("<name> MP.zip" in the
                                              user's saves folder), RCON on 127.0.0.1:27015 for tools\fd-rcon.ps1.
-                                             Join: Multiplayer > Connect to address > localhost:34198. The server saves
-                                             the MP file when it quits (fd-rcon "/quit" or Ctrl+C).
+                                             Join: Multiplayer > Connect to address > localhost:34198. Runs in the
+                                             current terminal (Ctrl+C saves and stops); -Background runs it hidden.
+  .\tools\fd.ps1 stop                        Save and stop the server (RCON /quit), from any terminal.
 
 Runs Factorio headless with its OWN write-data folder, so it works even while the user has
 the game open (sharing the normal data folder fails with "Couldn't create lock file").
 Full log: $env:TEMP\fd-work\data\factorio-current.log
 #>
 param(
-  [Parameter(Mandatory = $true)][ValidateSet("test", "save", "install", "host")][string]$Mode,
+  [Parameter(Mandatory = $true)][ValidateSet("test", "save", "install", "host", "stop")][string]$Mode,
   [string]$Save,
   [int]$Ticks = 0,
-  [switch]$NoPause
+  [switch]$NoPause,
+  [switch]$Background
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -36,6 +38,10 @@ if ($Mode -eq "install") {
 }
 
 if ($Mode -eq "host") {
+  if (Get-CimInstance Win32_Process -Filter "name='factorio.exe'" | Where-Object { $_.CommandLine -like "*fd-host\config.ini*" }) {
+    "A Freight Dispatch server is already running. Stop it first: .\tools\fd.ps1 stop"
+    return
+  }
   # Own write-data folder (the user's game client holds the normal one), the user's own mod set.
   $hw = "$env:TEMP\fd-host"
   New-Item -ItemType Directory -Force "$hw\data" | Out-Null
@@ -61,14 +67,31 @@ if ($Mode -eq "host") {
   } | ConvertTo-Json | Set-Content "$hw\server-settings.json" -Encoding ascii
   '["skehlet"]' | Set-Content "$hw\server-adminlist.json" -Encoding ascii
   "Hosting: $mp   (join: Multiplayer > Connect to address > localhost:34198)"
-  # Its own console window: the server reads commands from stdin and quits at EOF, and the
-  # window lets the user watch it and stop it with Ctrl+C (which saves the MP file).
-  $q = { param($s) '"' + $s + '"' }
-  Start-Process $exe -ArgumentList @("--config", (& $q $ini), "--mod-directory", (& $q $mods),
-    "--start-server", (& $q "$userData\saves\$mp"), "--port", "34198",
-    "--server-settings", (& $q "$hw\server-settings.json"), "--server-adminlist", (& $q "$hw\server-adminlist.json"),
+  $argv = @("--config", $ini, "--mod-directory", $mods, "--start-server", "$userData\saves\$mp", "--port", "34198",
+    "--server-settings", "$hw\server-settings.json", "--server-adminlist", "$hw\server-adminlist.json",
     "--rcon-bind", "127.0.0.1:27015", "--rcon-password", $pw)
-  "Server window opened. Log: $hw\data\factorio-current.log"
+  if ($Background) {
+    # For Claude's tools, which have no console: hidden, so stop it with `fd.ps1 stop`.
+    # (The server reads stdin and quits at EOF, so it can't just run under a tool with no stdin.)
+    Start-Process $exe -WindowStyle Hidden -ArgumentList ($argv | ForEach-Object { if ($_ -match ' ') { '"' + $_ + '"' } else { $_ } })
+    "Server started in the background. Stop it with: .\tools\fd.ps1 stop"
+  } else {
+    # Foreground in this terminal: Ctrl+C here saves the MP file and stops the server.
+    "Running in this terminal. Ctrl+C (or .\tools\fd.ps1 stop from another terminal) saves and stops it."
+    & $exe @argv
+  }
+  return
+}
+
+if ($Mode -eq "stop") {
+  $srv = Get-CimInstance Win32_Process -Filter "name='factorio.exe'" | Where-Object { $_.CommandLine -like "*fd-host\config.ini*" }
+  if (-not $srv) { "No Freight Dispatch server is running."; return }
+  & "$PSScriptRoot\fd-rcon.ps1" "/quit" 2>$null
+  foreach ($i in 1..30) {
+    if (-not (Get-Process -Id $srv.ProcessId -ErrorAction SilentlyContinue)) { "Server saved and stopped."; return }
+    Start-Sleep 1
+  }
+  "The server didn't stop within 30 s (process $($srv.ProcessId))."
   return
 }
 
