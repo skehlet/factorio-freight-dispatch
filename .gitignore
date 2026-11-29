@@ -7,3 +7,7 @@ desktop.ini
 # Packaged builds and Factorio output
 *.zip
 *.log
+
+# Route files belong to one particular game; only the example is kept
+tools/route/routes/*
+!tools/route/routes/dunville-pineford.lua

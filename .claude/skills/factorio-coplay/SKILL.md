@@ -37,6 +37,14 @@ measured geometry; follow it, don't invent your own layouts.
    with stamps `{blueprint, exit dir 0=N 1=E 2=S 3=W}` and straight legs between nodes.
    Blueprints (`tools/route/blueprints.lua`, from his book): `exit2` (long), `exit2short`,
    `exit1short` (to a stop), `stop1`.
+   **Route files are throwaway:** they only fit one particular game, so `.gitignore` ignores
+   everything in `routes/` except the `dunville-pineford.lua` example. Never commit them or
+   un-ignore them (Steve's rule, 2026-11-29).
+   **Industry stops:** the stop track ends 74 tiles from the ring centre, and ending it at a
+   mine's or plant's centre runs into the site buildings (drills, generators; the plan reports
+   them as BLOCKED). Measure the buildings' bounding box first and pull the ring back so the
+   track ends a few tiles short of them but the stop is still inside the catchment ring (18
+   tiles for industries). Ashby needed 12 tiles back, Highwood 8.
 3. **Test on a copy first.** Snapshot the live game (`/server-save claude-snap`, which goes to
    `%TEMP%\fd-host\data\saves`) and run a second server on it with its own write-data folder,
    game port 34199 and RCON 27016, `auto_pause` false. Run `run.ps1 -Action build -Port 27016`,
