@@ -94,9 +94,25 @@ his own with Site signals and a decider); leave those alone.
    room), or add one.
 2. The usual route is an **L**: one corner roundabout. When the target is far off-axis or the L
    corridor is busy, use a **staircase** of alternating turns to land in the right place.
-3. **Build straight over water.** Don't route around lakes. Landfill costs $250 a tile (a
-   roundabout in a lake is about $170k), and the builder places it automatically. Trees and
-   rocks cost $10 each to clear and are cleared automatically.
+3. **Avoid water where a sensible detour does it** (Steve, 2026-11-29, replacing his earlier
+   "build straight over water"). It's a judgment call:
+   - Before choosing the corners, look at the corridor: `.\tools\route\map.ps1 -X0 -Y0 -X1
+     -Y1 [-Step 8]` draws water, track, roundabouts, stops and sites, and `.\tools\fd-rcon.ps1
+     -File tools\route\rings.lua` lists every roundabout's free sides.
+   - **Fine as it is:** a little water (a creek, the corner of a pond; as a rough guide under
+     about 100 tiles, or landfill under about a quarter of the route's cost), or an obvious
+     straight line where going round would be much longer.
+   - **Go round:** a leg or roundabout that crosses a lake when an L the other way round, a
+     corner before the lake, or a staircase of a couple of turns stays dry. Take it when it is
+     at most about a third longer and saves most of the water. Never put a roundabout in a lake
+     if a dry spot nearby works: one ring is about 600 tiles (about $150k) of landfill.
+   - The plan's `water tiles by part` line says which leg or ring the landfill is for. If it's
+     big, move that part and plan again.
+   - Worked example: Fairgate coal (694,765) was built east from Coldham along y = 609 into a
+     lake (1,220 tiles, $305k of a $335k route). Turning south at (607,609) and coming in from
+     the west on y = 763 is about as long (408 against 414 tiles) and needs no landfill ($20k).
+   Landfill costs $250 a tile and trees and rocks $10 each; the builder handles both
+   automatically.
 4. At the destination, run the artery into a roundabout on the town's street line, then
    "->1 T short" + "T4 2way stop 1" towards the centre, ending at the edge of the town as in
    "Where a station goes", not at the centre. The mod names the stop `[passengers-N] unload`

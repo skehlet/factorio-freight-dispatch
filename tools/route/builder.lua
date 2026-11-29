@@ -202,6 +202,38 @@ P(("route: %d roundabout stamps, %d tiles of artery, %d signal pairs"):format(#r
 P(("pieces: %d planned, %d already there, %d new; water tiles %d; trees/rocks ~%d"):format(#items, existing, #new, #water_tiles, trees))
 P(("cost estimate: $%d (rails and signals $%d, landfill $%d, clearing ~$%d); money now $%d"):format(
   cost + trees * 10, cost - #water_tiles * (PRICE.landfill or 250), #water_tiles * (PRICE.landfill or 250), trees * 10, storage.money or 0))
+-- Where the landfill goes: each water tile under a new piece is charged to the leg whose
+-- corridor (between the two ring centres, 7 tiles either side) holds it, else to the nearest
+-- roundabout. Steve wants water avoided where a short detour does it (track-layout.md).
+if #water_tiles > 0 then
+  local per_leg, per_node = {}, {}
+  for _, t in pairs(water_tiles) do
+    local x, y, hit = t.x + 0.5, t.y + 0.5, nil
+    for i, l in pairs(route.legs) do
+      local a, b = route.nodes[l.from], route.nodes[l.to]
+      if math.min(a.x, b.x) - 7 <= x and x <= math.max(a.x, b.x) + 7 and math.min(a.y, b.y) - 7 <= y and y <= math.max(a.y, b.y) + 7
+          and math.max(math.abs(x - a.x), math.abs(y - a.y)) > 20 and math.max(math.abs(x - b.x), math.abs(y - b.y)) > 20 then
+        hit = i break
+      end
+    end
+    if hit then per_leg[hit] = (per_leg[hit] or 0) + 1 else
+      local best, bd
+      for i, n in pairs(route.nodes) do
+        local d = (n.x - x) ^ 2 + (n.y - y) ^ 2
+        if not bd or d < bd then best, bd = i, d end
+      end
+      per_node[best] = (per_node[best] or 0) + 1
+    end
+  end
+  local s = {}
+  for i, n in pairs(per_leg) do
+    local l = route.legs[i]
+    local a, b = route.nodes[l.from], route.nodes[l.to]
+    s[#s + 1] = ("leg %d,%d->%d,%d: %d"):format(a.x, a.y, b.x, b.y, n)
+  end
+  for i, n in pairs(per_node) do s[#s + 1] = ("ring %d,%d: %d"):format(route.nodes[i].x, route.nodes[i].y, n) end
+  P("water tiles by part: " .. table.concat(s, "; ") .. (" (landfill $%d)"):format(#water_tiles * (PRICE.landfill or 250)))
+end
 -- Stations: every "stop1" must leave room for Steve's four extra platforms ("T4 2way stop 2,
 -- 2a, 3, 3a", lines 4 and 8 tiles to either side, stops at +6, -2, +10, -6 from the main line
 -- where + is the stop side, the right of travel). Their full width runs over the last 30

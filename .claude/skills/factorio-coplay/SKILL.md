@@ -32,7 +32,8 @@ measured geometry; follow it, don't invent your own layouts.
 ## Building a route
 
 1. Look first: sites (`storage.sites`: kind, name, no, x, y), existing rails, stops, roundabouts
-   (render an ASCII map of the area; see how earlier sessions did it in `tools/route/`).
+   (`tools\route\map.ps1` draws an area with water, track, roundabouts, stops and sites;
+   `tools\route\rings.lua` lists every roundabout and which sides are free).
 2. Write a route file in `tools/route/routes/` (see `dunville-pineford.lua`): ring-centre nodes
    with stamps `{blueprint, exit dir 0=N 1=E 2=S 3=W}` and straight legs between nodes.
    Blueprints (`tools/route/blueprints.lua`, from his book): `exit2` (long), `exit2short`,
@@ -57,7 +58,9 @@ measured geometry; follow it, don't invent your own layouts.
 
 ## Rules he has given
 
-- Build straight over water (landfill is automatic); don't route around lakes.
+- Avoid water where a sensible detour does it: a little water or an obvious straight line is
+  fine, a lake is not when a corner or a couple of stair-steps go round it (see routing step 3
+  in `track-layout.md`; this replaced "build straight over water" on 2026-11-29).
 - Crossing existing track = a new roundabout placed so every exit has room for a 4-car train;
   removing his track needs his explicit OK on the plan.
 - No overlapping roundabouts; keep at least the short-exit spacing.
