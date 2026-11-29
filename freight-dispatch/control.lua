@@ -1330,7 +1330,7 @@ local function add_loaded(wagon, item, amount, site)
   end
 end
 
-local function on_delivered(site, item, amount)
+local function on_delivered(site, item, amount, by_origin)
   site.delivered = site.delivered + amount
   fl_add(site, "rx:" .. item, amount)
   local kind = C.KINDS[site.kind]
@@ -1354,17 +1354,23 @@ local function on_delivered(site, item, amount)
   end
   -- contracts: each unit counts once, oldest matching contract first, and only what it still
   -- needs (before 0.4.2 the full amount counted towards every matching contract)
+  -- 0.11.5: a contract with from_id counts only cargo that boarded there (by_origin[site id])
   local left = amount
   for _, ct in ipairs(storage.contracts) do
     if left > 0 and ct.site_id == site.id and ct.item == item and not ct.done then
-      local take = math.min(left, ct.amount - ct.delivered)
-      ct.delivered = ct.delivered + take
-      left = left - take
+      local can = left
+      if ct.from_id then can = math.min(left, (by_origin and by_origin[ct.from_id]) or 0) end
+      local take = math.min(can, ct.amount - ct.delivered)
+      if take > 0 then
+        ct.delivered = ct.delivered + take
+        left = left - take
+        if ct.from_id then by_origin[ct.from_id] = by_origin[ct.from_id] - take end
+      end
       if ct.delivered >= ct.amount then
         ct.done = true
         earn(ct.reward)
-        game.print("[color=green]Contract complete![/color] [item=" .. item .. "] to " ..
-          site_title(site) .. " - bonus " .. M.money_str(ct.reward))
+        game.print("[color=green]Contract complete![/color] " .. M.contract_text(ct) ..
+          " - bonus " .. M.money_str(ct.reward))
       end
     end
   end
@@ -1616,6 +1622,7 @@ local function service_train(train)
             local untracked = math.max(0, math.floor(have - tracked + 0.001))
             local keep = {}
             local deliver = 0
+            local by_origin = {}
             local avail = have - untracked
             -- back-pressure (0.3.4): steel mills and factories only take what fits in their
             -- input pile; the rest stays aboard and comes off on later seconds as room opens.
@@ -1639,6 +1646,7 @@ local function service_train(train)
                   storage.earned_item = storage.earned_item or {}
                   storage.earned_item[base] = (storage.earned_item[base] or 0) + pay
                   deliver = deliver + take
+                  if lot.site then by_origin[lot.site] = (by_origin[lot.site] or 0) + take end
                   avail = avail - take
                   lot.amount = lot.amount - take
                 end
@@ -1649,7 +1657,7 @@ local function service_train(train)
             local n = deliver + untracked
             if n > 0 then
               inv.remove({ name = item, count = n })
-              if deliver > 0 then on_delivered(site, base, deliver) end
+              if deliver > 0 then on_delivered(site, base, deliver, by_origin) end
             end
             if inv.get_item_count(item) == 0 then
               rec[item] = nil
@@ -2437,6 +2445,14 @@ end
 -- Contracts
 ---------------------------------------------------------------------------
 
+-- 0.11.5 (Steve: a new game opened with goods contracts, an hour of chain away; but contracts
+-- should still push a little, towards sites not yet connected). Contracts follow the map's
+-- progress. Two kinds:
+--  * stretch: one step past what the network does now (at most one at a time, 60 min). Towns
+--    are always in reach: passengers or mail from one town to another, served or not. Freight
+--    goes to a site that isn't getting it yet, within C.CONTRACT_REACH of the network, and only
+--    for a cargo in reach (cargo_in_reach). A new map opens with passengers from town 1 to 2.
+--  * route: more of a delivery you already run, sized to its recent pace (30 min).
 local function producers_exist(item)
   for _, s in pairs(storage.sites) do
     for _, it in pairs(C.KINDS[s.kind].produces) do
@@ -2446,76 +2462,179 @@ local function producers_exist(item)
   return false
 end
 
--- Contracts stick to your network: a served site, for cargo a served site produces.
--- Deliveries you already make there are 4x as likely. Only before you serve anything
--- (a new game) can a contract name any site.
+local CONTRACT_MIN_WINDOW = 300 -- seconds of flow history before a route's rate counts
+
+local function any_flow(kind, key)
+  for _, s in pairs(storage.sites) do
+    if s.kind == kind and fl_sum(s, key) > 0 then return true end
+  end
+  return false
+end
+
+-- raw cargo is a stop away; steel once a mill has had ore; goods once steel is being made
+local function cargo_in_reach(item)
+  if C.TOWN_CARGO[item] then return true end
+  if not producers_exist(item) then return false end
+  if item == "fd-steel" then
+    return any_flow("steel-mill", "rx:fd-iron-ore") or any_flow("steel-mill", "mk:fd-steel")
+  elseif item == "fd-goods" then
+    return any_flow("steel-mill", "mk:fd-steel") or any_flow("factory", "mk:fd-goods")
+  end
+  return true
+end
+M.cargo_in_reach = cargo_in_reach
+
+local function contract_key(ct) return ct.site_id .. "/" .. ct.item end
+
+local function near_network(s, served)
+  local any = false
+  for id in pairs(served) do
+    local o = storage.sites[id]
+    if o then
+      any = true
+      if dist(o.x, o.y, s.x, s.y) <= C.CONTRACT_REACH then return true end
+    end
+  end
+  return not any and dist(0, 0, s.x, s.y) <= C.CONTRACT_REACH -- nothing served yet: near spawn
+end
+
+local function pick_weighted(cands)
+  table.sort(cands, function(a, b) return a.order < b.order end) -- deterministic
+  local total = 0
+  for _, c in ipairs(cands) do total = total + c.w end
+  local r = rand() * total
+  for _, c in ipairs(cands) do
+    r = r - c.w
+    if r <= 0 then return c end
+  end
+  return cands[#cands]
+end
+
+-- town production of a town cargo per second (no service or power bonus: a safe estimate)
+local function town_rate(s, item)
+  return s.pop / (item == "fd-mail" and 400 or C.PAX_PER_POP) / C.TOWN_SCALE
+end
+
+local function stretch_candidates(active, served)
+  local cands = {}
+  local towns = {}
+  for n = 1, C.DEST_TOWNS do
+    local s = storage.dest_sites and storage.sites[storage.dest_sites[n] or 0]
+    if s and s.kind == "town" then table.insert(towns, s) end
+  end
+  if not storage.contract_opened then
+    -- the opening contract: passengers from town 1 to town 2
+    local a, b = towns[1], towns[2]
+    if a and b and a.no == 1 and b.no == 2 then
+      return { { site = b, from = a, item = "fd-passengers", w = 1, order = "" } }
+    end
+  end
+  for _, b in ipairs(towns) do
+    for _, item in ipairs({ "fd-passengers", "fd-mail" }) do
+      -- a town already getting this cargo by train counts as running (route contracts)
+      if not active[b.id .. "/" .. item] and (not served[b.id] or fl_sum(b, "rx:" .. item) == 0) then
+        for _, a in ipairs(towns) do
+          if a ~= b and dist(a.x, a.y, b.x, b.y) >= C.MIN_DIST then
+            table.insert(cands, { site = b, from = a, item = item, w = item == "fd-mail" and 1 or 2,
+              order = string.format("%06d/%06d/%s", b.id, a.id, item) })
+          end
+        end
+      end
+    end
+  end
+  for _, s in pairs(storage.sites) do
+    if s.kind ~= "spaceport" and near_network(s, served) then
+      for _, item in pairs(C.KINDS[s.kind].accepts) do
+        if not C.TOWN_CARGO[item] and not active[s.id .. "/" .. item] and cargo_in_reach(item)
+            and fl_sum(s, "rx:" .. item) == 0 then
+          -- the next link of the chain (steel, goods) is the bigger push
+          local w = (item == "fd-steel" or item == "fd-goods") and 6 or 3
+          table.insert(cands, { site = s, item = item, w = w, order = string.format("%06d/%s", s.id, item) })
+        end
+      end
+    end
+  end
+  return cands
+end
+
+local function route_candidates(active, served)
+  local cands = {}
+  for id in pairs(served) do
+    local s = storage.sites[id]
+    if s and s.kind ~= "spaceport" -- it only takes what the next rocket needs
+        and fl_sum(s, "secs") >= CONTRACT_MIN_WINDOW then
+      for _, item in pairs(C.KINDS[s.kind].accepts) do
+        local rate = fl_rate(s, "rx:" .. item)
+        if rate > 0 and not active[id .. "/" .. item] then
+          table.insert(cands, { site = s, item = item, rate = rate, w = C.TOWN_CARGO[item] and 1 or 3,
+            order = string.format("%06d/%s", s.id, item) })
+        end
+      end
+    end
+  end
+  return cands
+end
+
+local function contract_text(ct)
+  local s = storage.sites[ct.site_id]
+  local f = ct.from_id and storage.sites[ct.from_id]
+  return "[item=" .. ct.item .. "] " .. C.CARGO[ct.item].label ..
+    (f and (" from " .. site_title(f)) or "") .. " to " .. (s and site_title(s) or "?")
+end
+M.contract_text = contract_text
+
 local function new_contract()
   local served = served_ids()
-  local makes = {}
-  for id in pairs(served) do
-    local s = storage.sites[id]
-    if s then
-      for _, it in pairs(C.KINDS[s.kind].produces) do makes[it] = true end
-    end
-  end
   -- never two contracts for the same cargo to the same site
-  local active = {}
+  local active, stretching = {}, false
   for _, ct in pairs(storage.contracts) do
-    if not ct.done then active[ct.site_id .. "/" .. ct.item] = true end
-  end
-  local candidates = {}
-  for id in pairs(served) do
-    local s = storage.sites[id]
-    if s and s.kind ~= "spaceport" then -- it only takes what the next rocket needs
-      for _, item in pairs(C.KINDS[s.kind].accepts) do
-        if makes[item] and not active[id .. "/" .. item] then
-          local w = (s.recv and (s.recv[item] or 0) > 0) and 4 or 1
-          if not C.TOWN_CARGO[item] then w = w * 3 end -- freight contracts are more common
-          table.insert(candidates, { site = s, item = item, w = w })
-        end
-      end
+    if not ct.done then
+      active[contract_key(ct)] = true
+      if ct.stretch then stretching = true end
     end
   end
-  if #candidates == 0 then
-    for _, s in pairs(storage.sites) do
-      for _, item in pairs(s.kind == "spaceport" and {} or C.KINDS[s.kind].accepts) do
-        if producers_exist(item) and not active[s.id .. "/" .. item] then
-          table.insert(candidates, { site = s, item = item, w = 1 })
-        end
-      end
-    end
+  local c, stretch
+  if not stretching then
+    local cands = stretch_candidates(active, served)
+    if #cands > 0 then c, stretch = pick_weighted(cands), true end
   end
-  if #candidates == 0 then return end
-  -- deterministic order
-  table.sort(candidates, function(a, b)
-    if a.site.id ~= b.site.id then return a.site.id < b.site.id end
-    return a.item < b.item
-  end)
-  local total = 0
-  for _, cand in ipairs(candidates) do total = total + cand.w end
-  local r = rand() * total
-  local c = candidates[#candidates]
-  for _, cand in ipairs(candidates) do
-    r = r - cand.w
-    if r <= 0 then c = cand; break end
+  if not c then
+    local cands = route_candidates(active, served)
+    if #cands > 0 then c = pick_weighted(cands) end
   end
-  local scale = 1 + math.min(4, storage.lifetime / 2000000)
+  if not c then return false end
   local freight = not C.TOWN_CARGO[c.item]
-  local amount = math.floor((rand_int(3, 8) * 500 * scale * (freight and 2 or 1)) / 100) * 100
-  if not freight then amount = math.floor(amount / C.TOWN_SCALE / 10) * 10 end -- 0.9.8
-  -- bonus = what the cargo would earn over 1,200 tiles (freight) or 600 tiles (town cargo),
-  -- rounded to $100. Freight: double the amount and double the rate (0.3.0).
-  local reward = math.floor(amount * C.CARGO[c.item].rate * (freight and 12 or 6) / 100) * 100
+  local step = freight and 100 or 10
+  local ticks = stretch and C.CONTRACT_STRETCH_TICKS or C.CONTRACT_TICKS
+  local amount, mult
+  if stretch then
+    if freight then
+      amount = rand_int(2, 5) * 1000 -- one or two early trainloads
+    else
+      -- about a third of what the origin town makes in the time
+      amount = town_rate(c.from, c.item) * ticks / 60 * (0.25 + 0.15 * rand())
+    end
+    mult = freight and 12 or 8 -- fares over 1,200 / 800 tiles: worth laying track for
+  else
+    -- 50% to 90% of what this route delivered at its recent pace (deliveries are bursty)
+    amount = c.rate * ticks / 60 * (0.5 + 0.4 * rand())
+    mult = freight and 6 or 3
+  end
+  amount = math.max(step * 2, math.floor(amount / step) * step)
+  local reward = math.floor(amount * C.CARGO[c.item].rate * mult / 100) * 100
   -- 0.7.8: at least C.CONTRACT_INCOME_MINS minutes of recent income, so they still matter late
   local floor = math.floor(M.recent_income_per_min() * C.CONTRACT_INCOME_MINS / 10000) * 10000
   reward = math.max(reward, floor)
-  table.insert(storage.contracts, {
-    site_id = c.site.id, item = c.item, amount = amount, delivered = 0,
-    deadline = game.tick + C.CONTRACT_TICKS, reward = reward,
-  })
-  game.print("[color=cyan]New contract:[/color] deliver " .. fmt(amount) .. " [item=" .. c.item .. "] " .. C.CARGO[c.item].label .. " to " ..
-    site_title(c.site) .. " within 30 min for a " .. M.money_str(reward) .. " bonus. [gps=" ..
+  local ct = {
+    site_id = c.site.id, from_id = c.from and c.from.id, item = c.item, amount = amount, delivered = 0,
+    deadline = game.tick + ticks, reward = reward, stretch = stretch or nil,
+  }
+  table.insert(storage.contracts, ct)
+  storage.contract_opened = true
+  game.print("[color=cyan]New contract:[/color] deliver " .. fmt(amount) .. " " .. contract_text(ct) ..
+    " within " .. math.floor(ticks / 3600) .. " min for a " .. M.money_str(reward) .. " bonus. [gps=" ..
     c.site.x .. "," .. c.site.y .. "," .. C.SURFACE .. "]")
+  return true
 end
 
 local function update_contracts()
@@ -2532,8 +2651,8 @@ local function update_contracts()
   end
   storage.contracts = keep
   if #storage.contracts < 3 and game.tick >= storage.next_contract_tick then
-    new_contract()
-    storage.next_contract_tick = game.tick + C.CONTRACT_GAP
+    -- nothing to offer yet: look again in 30 s rather than a whole gap later
+    storage.next_contract_tick = game.tick + (new_contract() and C.CONTRACT_GAP or 30 * 60)
   end
 end
 
@@ -2688,6 +2807,7 @@ script.on_init(function()
   surf.request_to_generate_chunks({ 0, 0 }, 24) -- starters reach about 560 tiles out, plus 160 of search
   surf.force_generate_chunk_requests()
   place_starters()
+  storage.next_contract_tick = 10 * 60 -- the opening contract (passengers from 1 to 2)
   pcall(function() game.map_settings.pollution.enabled = false end)
   pcall(function() game.map_settings.enemy_expansion.enabled = false end)
   setup_force()
@@ -2771,6 +2891,16 @@ script.on_configuration_changed(function()
   if game.surfaces[C.SURFACE] then
     rescale_town_cargo()
     relayout_towns()
+    -- 0.11.5: drop contracts for a cargo out of reach (a new map's goods and steel contracts)
+    if not storage.contracts_v3 then
+      storage.contracts_v3 = true
+      storage.contract_opened = true -- an existing game gets no opening contract
+      local keep = {}
+      for _, ct in pairs(storage.contracts) do
+        if storage.sites[ct.site_id] and M.cargo_in_reach(ct.item) then table.insert(keep, ct) end
+      end
+      storage.contracts = keep
+    end
     -- paint any train still in default red (all trains in saves from before 0.3.5)
     for _, t in pairs(game.train_manager.get_trains({ surface = game.surfaces[C.SURFACE] })) do paint_train(t) end
     -- 0.7.0: a save already at Railway Tycoon gets its Spaceport
@@ -3388,6 +3518,11 @@ remote.add_interface("freight_dispatch", {
     log("FDDUMP wagons-table-size " .. table_size(storage.wagons))
   end,
   contracts = function() return storage.contracts end,
+  -- dev hook (fd-test): plant a contract, e.g. { site_id, item, amount, from_id }
+  add_contract = function(ct)
+    table.insert(storage.contracts, { site_id = ct.site_id, from_id = ct.from_id, item = ct.item,
+      amount = ct.amount, delivered = 0, deadline = game.tick + C.CONTRACT_STRETCH_TICKS, reward = ct.reward or 1000 })
+  end,
   income_log = function() return storage.income_log or {} end,
   -- Spaceport (0.7.0) dev hooks
   spaceport = function()

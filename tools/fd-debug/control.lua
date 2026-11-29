@@ -624,3 +624,12 @@ script.on_nth_tick(359, function()
   prof.stop()
   log({ "", "FDTP ", n, " sites, old spot on/near rail: ", bad_old, ", new spot near rail: ", bad_new, ", no spot: ", none, ", time ", prof })
 end)
+
+-- contracts snapshot every 2 min (0.11.4 check)
+script.on_nth_tick(7201, function()
+  local out = {}
+  for _, ct in pairs(remote.call("freight_dispatch", "contracts") or {}) do
+    table.insert(out, ct.item .. " x" .. ct.amount .. (ct.stretch and " STRETCH" or "") .. " from " .. tostring(ct.from_id) .. " to site " .. ct.site_id .. " got " .. ct.delivered .. " $" .. ct.reward)
+  end
+  log("FDCONTRACTS t=" .. game.tick .. " " .. serpent.line(out))
+end)

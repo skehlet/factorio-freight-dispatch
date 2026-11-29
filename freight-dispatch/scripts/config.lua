@@ -67,6 +67,8 @@ C.SURVEY_PRICE = 5000      -- Shop "Land survey"
 C.SURVEY_RADIUS = 256      -- reveals a 512 x 512 area around your view
 C.CONTRACT_TICKS = 30 * 60 * 60
 C.CONTRACT_GAP = 4 * 60 * 60
+C.CONTRACT_STRETCH_TICKS = 60 * 60 * 60 -- 0.11.5: stretch contracts (one step past the network) get an hour
+C.CONTRACT_REACH = 700 -- 0.11.5: freight stretch targets lie within this of a served site
 C.CONTRACT_INCOME_MINS = 3 -- 0.7.8: a reward is at least this many minutes of recent income
 
 -- Shop prices (per item)

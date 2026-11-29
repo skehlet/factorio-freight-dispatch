@@ -512,6 +512,12 @@ script.on_nth_tick(600, function(e)
   dest_check(e.tick)
   -- power plant (0.4.1): a plant overlapping stop B with a nearly full fuel pile; coal and
   -- lumber in the train. Only what fits comes off; the rest follows as the plant burns.
+  -- 0.11.5: a from-town contract counts only riders who boarded there. The shuttle runs
+  -- town A (site 9) <-> B (10); C (11) is off that line, so its contract must stay at 0.
+  if e.tick == 3000 then
+    remote.call("freight_dispatch", "add_contract", { site_id = 10, from_id = 9, item = "fd-passengers", amount = 1000000 })
+    remote.call("freight_dispatch", "add_contract", { site_id = 10, from_id = 11, item = "fd-passengers", amount = 1000000 })
+  end
   if e.tick == 3600 then
     local pp = remote.call("freight_dispatch", "create_site", "power-plant", 352, Y - 12)
     remote.call("freight_dispatch", "set_fuel", pp, 17990)
@@ -577,4 +583,8 @@ script.on_nth_tick(600, function(e)
   L("t=" .. e.tick, "money=" .. math.floor(st.money), "life=" .. math.floor(st.lifetime), "sites=" .. st.sites,
     "contracts=" .. st.contracts, "deliv=" .. st.deliveries, "fuel$=" .. st.fuel_spent, tinfo,
     "ghostvalid=" .. tostring(storage.ghost and storage.ghost.valid))
+  -- 0.11.4: contracts only for routes already run, sized to the route's recent pace
+  for _, ct in pairs(remote.call("freight_dispatch", "contracts") or {}) do
+    L("contract", ct.item, "x" .. ct.amount, "from=" .. tostring(ct.from_id), "site=" .. ct.site_id, "stretch=" .. tostring(ct.stretch), "got=" .. ct.delivered, "$" .. ct.reward)
+  end
 end)

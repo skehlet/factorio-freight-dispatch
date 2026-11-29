@@ -35,7 +35,7 @@ Passengers and mail board at each town, ride to the other and pay when they get 
 [item=fd-coal] [font=default-bold]Power Plant[/font]: burns [item=fd-coal] coal or [item=fd-wood] lumber (worth half), 15 a second. +25% for every site in its circle.
 Levels add output. Input piles hold 20,000: when full, trains keep the rest aboard, and a full output pile pauses the site. Nothing is wasted.
 
-[font=default-bold]New sites[/font] appear 280-700 tiles from your network every 4 to 7 minutes, announced in chat: supply chain sites as your industries need them, a power plant when served sites lack power, and a town every 10 to 20 minutes. Contracts only name places you serve.
+[font=default-bold]New sites[/font] appear 280-700 tiles from your network every 4 to 7 minutes, announced in chat: supply chain sites as your industries need them, a power plant when served sites lack power, and a town every 10 to 20 minutes. Contracts ask for more of a route you run, or one step further: riders from one town to another, or a cargo you can reach to a site that isn't getting it yet.
 
 [font=default-bold]Supply chain window[/font] (HUD) shows what each cargo made, delivered and could use over the last 10 minutes. [color=#ff6060]SHORT[/color] says why something runs short, [color=yellow]BACKED UP[/color] means a pile keeps filling, and "Next step" names the fix that helps most.
 
@@ -127,11 +127,13 @@ function G.update(player)
   end
   for _, ct in pairs(storage.contracts) do
     local s = storage.sites[ct.site_id]
+    local from = ct.from_id and storage.sites[ct.from_id]
     if s then
       local mins = math.max(0, math.ceil((ct.deadline - game.tick) / 3600))
       cf.add({
         type = "label",
         caption = "[item=" .. ct.item .. "] " .. C.CARGO[ct.item].label .. " " .. M.fmt(ct.delivered) .. "/" .. M.fmt(ct.amount) ..
+          (from and (" from [color=yellow]" .. M.site_title(from) .. "[/color]") or "") ..
           " to [color=yellow]" .. M.site_title(s) .. "[/color]  [color=green]" ..
           M.money_str(ct.reward) .. "[/color]  " .. mins .. "m",
         tags = { fd = "goto", site = s.id },
