@@ -16,6 +16,8 @@
 --                legs = { {from = i, to = j}, ... } }   (legs are straight N-S or E-W)
 --   A node with insert = true is a new roundabout cut into an existing artery: stamp exits for
 --   both artery directions too; old rails and signals in its footprint are removed on build.
+--   route.clear = { {x0, y0, x1, y1, signals_only = true?}, ... } removes old pieces (stops too)
+--   in more boxes; with signals_only just the signals. Both keep anything the plan contains.
 -- ARGS.signal_every (default 68) rail-signal spacing along artery straights.
 
 local P = rcon and rcon.print or game.print
@@ -171,34 +173,95 @@ end
 local planned = {}
 for _, it in pairs(items) do planned[key(it[1], it[2], it[3], it[4])] = true end
 local RAILS = { "straight-rail", "curved-rail-a", "curved-rail-b", "half-diagonal-rail", "rail-signal", "rail-chain-signal" }
-local remove, remove_n, busy = {}, {}, {}
-for _, node in pairs(route.nodes) do
-  if node.insert then
-    local area = { { node.x - 47, node.y - 47 }, { node.x + 47, node.y + 47 } }
-    for _, e in pairs(surf.find_entities_filtered{ area = area, force = force, type = RAILS }) do
-      if not planned[key(e.name, e.position.x, e.position.y, rdir(e.name, e.direction, 0))] then
-        remove[#remove + 1] = e
-        remove_n[e.name] = (remove_n[e.name] or 0) + 1
-      end
-    end
-    for _, t in pairs(surf.find_entities_filtered{ area = area, type = { "locomotive", "cargo-wagon" } }) do
-      busy[#busy + 1] = ("train %d at %d,%d"):format(t.train.id, t.position.x, t.position.y)
+-- route.clear = { {x0, y0, x1, y1, signals_only = bool}, ... }: more boxes where old pieces not
+-- in the plan are removed (stops too), for moving a station or a roundabout. signals_only
+-- removes just signals there (an old exit's signal left out on a trunk that stays).
+local remove, remove_n, busy, gone = {}, {}, {}, {}
+local function sweep(area, types)
+  for _, e in pairs(surf.find_entities_filtered{ area = area, force = force, type = types }) do
+    if not gone[e.unit_number] and not planned[key(e.name, e.position.x, e.position.y, rdir(e.name, e.direction, 0))] then
+      gone[e.unit_number] = true
+      remove[#remove + 1] = e
+      remove_n[e.name] = (remove_n[e.name] or 0) + 1
     end
   end
+  for _, t in pairs(surf.find_entities_filtered{ area = area, type = { "locomotive", "cargo-wagon" } }) do
+    busy[#busy + 1] = ("train %d at %d,%d"):format(t.train.id, t.position.x, t.position.y)
+  end
+end
+local WITH_STOPS = { "train-stop" }
+for _, t in pairs(RAILS) do WITH_STOPS[#WITH_STOPS + 1] = t end
+for _, node in pairs(route.nodes) do
+  if node.insert then sweep({ { node.x - 47, node.y - 47 }, { node.x + 47, node.y + 47 } }, RAILS) end
+end
+for _, b in pairs(route.clear or {}) do
+  sweep({ { b[1], b[2] }, { b[3], b[4] } }, b.signals_only and { "rail-signal", "rail-chain-signal" } or WITH_STOPS)
 end
 
 P(("route: %d roundabout stamps, %d tiles of artery, %d signal pairs"):format(#route.nodes, total_len, total_sig))
 P(("pieces: %d planned, %d already there, %d new; water tiles %d; trees/rocks ~%d"):format(#items, existing, #new, #water_tiles, trees))
 P(("cost estimate: $%d (rails and signals $%d, landfill $%d, clearing ~$%d); money now $%d"):format(
   cost + trees * 10, cost - #water_tiles * (PRICE.landfill or 250), #water_tiles * (PRICE.landfill or 250), trees * 10, storage.money or 0))
+-- Stations: every "stop1" must leave room for Steve's four extra platforms ("T4 2way stop 2,
+-- 2a, 3, 3a", lines 4 and 8 tiles to either side, stops at +6, -2, +10, -6 from the main line
+-- where + is the stop side, the right of travel). Their full width runs over the last 30
+-- tiles before the track end. All five stops must be in the site's catchment
+-- (distance <= radius + 1), the band must be free of site buildings, and in a town it should
+-- stay out of the 8x8 building grid (plot boxes offset-1 .. offset+2 for offsets +-5..17).
+local LAT = { 2, 6, -2, 10, -6 }
+local OFFS = { -17, -13, -9, -5, 5, 9, 13, 17 }
+for _, node in pairs(route.nodes) do
+  for _, st in pairs(node.stamps) do
+    if st[1] == "stop1" then
+      local k = (st[2] - 1) % 4
+      local ux, uy = rot(1, 0, k)
+      local vx, vy = rot(0, 1, k)
+      local ex, ey = node.x + 74 * ux, node.y + 74 * uy
+      local site, sd
+      for _, s in pairs(storage.sites or {}) do
+        local d = math.sqrt((s.x - ex) ^ 2 + (s.y - ey) ^ 2)
+        if not sd or d < sd then site, sd = s, d end
+      end
+      if site then
+        local r = math.max(site.radius or 0, (C and C.KINDS[site.kind] and C.KINDS[site.kind].radius) or (site.kind == "town" and 22 or 18))
+        local inside = 0
+        for _, l in pairs(LAT) do
+          local sx, sy = ex + l * vx, ey + l * vy
+          if math.sqrt((sx - site.x) ^ 2 + (sy - site.y) ^ 2) <= r + 1 then inside = inside + 1 end
+        end
+        -- the full-width band: along -30 .. +1 from the track end, lateral -10 .. +12
+        local xs, ys = {}, {}
+        for _, a in pairs({ -30, 1 }) do for _, l in pairs({ -10, 12 }) do
+          xs[#xs + 1] = ex + a * ux + l * vx; ys[#ys + 1] = ey + a * uy + l * vy
+        end end
+        local x0, x1, y0, y1 = math.min(table.unpack(xs)), math.max(table.unpack(xs)), math.min(table.unpack(ys)), math.max(table.unpack(ys))
+        local inway = 0
+        for _, e in pairs(surf.find_entities_filtered{ area = { { x0, y0 }, { x1, y1 } } }) do
+          if e.force.name == "neutral" and e.type ~= "tree" and e.type ~= "fish" and not e.name:find("rock") then inway = inway + 1 end
+        end
+        local plots = 0
+        if site.kind == "town" then
+          for _, ox in pairs(OFFS) do for _, oy in pairs(OFFS) do
+            local bx0, by0 = site.x + ox - 1, site.y + oy - 1
+            if bx0 < x1 and bx0 + 3 > x0 and by0 < y1 and by0 + 3 > y0 then plots = plots + 1 end
+          end end
+        end
+        P(("station %s: track ends %d tiles from its centre; %d of 5 platform stops in its catchment (radius %d); %d site buildings in the platform band%s"):format(
+          site.name, math.floor(sd + 0.5), inside, r, inway, site.kind == "town" and (", %d of 64 town plots taken"):format(plots) or ""))
+        if inside < 5 then problem(("station %s: only %d of 5 platform stops would be in the catchment; move the ring closer"):format(site.name, inside)) end
+        if inway > 0 then problem(("station %s: %d site buildings in the platform band; move the ring further out"):format(site.name, inway)) end
+      end
+    end
+  end
+end
 for _, s in pairs(problems) do P("PROBLEM: " .. s) end
 for i, s in pairs(blocked) do if i <= 15 then P("BLOCKED: " .. s) end end
 if #blocked > 15 then P("BLOCKED: ... " .. (#blocked - 15) .. " more") end
 if #remove > 0 then
   local s = {} for n, c in pairs(remove_n) do s[#s + 1] = c .. " " .. n end
-  P("removing for inserted roundabouts: " .. table.concat(s, ", "))
+  P("removing old pieces: " .. table.concat(s, ", "))
 end
-for _, s in pairs(busy) do P("TRAIN IN THE WAY: " .. s .. " (inserted roundabout footprint)") end
+for _, s in pairs(busy) do P("TRAIN IN THE WAY: " .. s .. " (in an area being rebuilt)") end
 
 if ARGS.action == "plan" then
   local ttl = (ARGS.show_minutes or 10) * 3600
@@ -219,7 +282,7 @@ end
 
 if ARGS.action ~= "build" then return end
 if #problems > 0 or #blocked > 0 then P("not building: fix the problems above first") return end
-if #busy > 0 then P("not building: a train is inside an inserted roundabout's footprint; try again in a moment") return end
+if #busy > 0 then P("not building: a train is inside an area being rebuilt; try again in a moment") return end
 for _, e in pairs(remove) do if e.valid then e.destroy() end end
 local q = storage.ghost_queue
 local made, failed = 0, 0

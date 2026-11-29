@@ -38,9 +38,50 @@ new exit is added. Example: Maplemouth = "T4 2way stop 1" + "->1 T short" (west,
   ring onto itself; each quarter turn adds 4 to every entity's 16-way direction (8-way for
   straight and half-diagonal rails).
 - Long exit tip: centre + 46. Short exit tip: centre + 24. Artery tracks: centre line ± 4.
-- The stop's track ends 74 tiles from the ring centre ("->1 T short" + "T4 2way stop 1"), so
-  to end the stop at a town centre, put the ring 74 tiles before it on the town's street line.
-  Town streets: a 7-tile clear cross through the town centre.
+- The stop's track ends 74 tiles from the ring centre ("->1 T short" + "T4 2way stop 1").
+  Where that end goes is the station rule below.
+
+## Where a station goes (room for all five platforms)
+
+Steve grows a station by stamping "T4 2way stop 2", "2a", "3" and "3a" next to "stop 1"
+(measured from `tools/blueprints/6..10.lua`). Each is the same 50-tile dead end, branching off
+stop 1's line in the first 20 tiles and then running parallel, 4 or 8 tiles to either side:
+
+| Blueprint | Line offset | Stop offset |
+|---|---|---|
+| stop 1 | 0 | +2 |
+| stop 2 / 2a | +4 / -4 | +6 / -2 |
+| stop 3 / 3a | +8 / -8 | +10 / -6 |
+
+Offsets are sideways from stop 1's line; **+ is the stop side, the right of travel** into the
+stop. So the five platforms need a band from -10 to +12 sideways over the **last 30 tiles**
+before the track end (narrower further back), and every stop must be in the site's catchment
+(the mod links a stop within `radius + 1` of the site centre). **Never end the track at the
+site centre**: the town's houses then sit in that band (Pineford, Kingsworth and Coldham were
+built that way on 2026-11-29 and had to be moved out the same day, with Ravenworth, whose stop
+ran beside the factory). Steve may also build stations by hand (Highmouth: three platforms of
+his own with Site signals and a decider); leave those alone.
+
+- **Towns:** buildings fill an 8×8 grid of 3×3 plots at offsets ±5/9/13/17, covering -18..+19
+  from the centre on each axis (a plot at offset o covers o-1 .. o+2). End the track just
+  **outside** the grid on the approach side: **21 tiles** out when arriving from the east or
+  south, **20 or 21** from the west or north. Put stop 1's line 1 to 3 tiles to the *left* of
+  travel from the town's centre line (odd tiles, since the ring centre is odd), so the five
+  stops straddle the centre at most 9 tiles off. Then all five are within 23 of the centre
+  (a new town's radius is 22, +1 to link). Further out works only once the ring has grown
+  (radius 25 allows about 24). The town then keeps all 64 plots and the platforms sit in
+  the free band between the houses and the ring.
+- **Industries** (radius 18, so stops within 19): end the track 2 tiles past the site
+  buildings' bounding box (measure it; drills and furnaces reach about 8 from the centre), and
+  no further than **16** from the centre with the line within a tile or two of the centre.
+  Usually that's 10 to 16.
+- The ring centre is then the track end + 74 back along the approach, which must land on odd,
+  odd. Pick the end distance from the ranges above that gives an odd ring coordinate.
+- `run.ps1 -Action plan` (or `check`, which draws nothing) prints for every stop 1: the track
+  end's distance from the centre, how many of the five stops are in the catchment, site
+  buildings in the band, and for towns how many of the 64 plots the band takes. A site building
+  in the band or a stop outside the catchment is a PROBLEM and stops the build.
+  `routes/stations-check.lua` lists every station of the current game (2026-11-29) for a quick check.
 - Minimum ring-centre spacing on one line = tip A + tip B + 2: **94** long-long, **72**
   long-short, **50** short-short. Never closer than 50 in any direction (rings would overlap).
 - Artery signals: a pair every **68 tiles** (two parallel-track pieces), the last one at least a
@@ -57,8 +98,9 @@ new exit is added. Example: Maplemouth = "T4 2way stop 1" + "->1 T short" (west,
    roundabout in a lake is about $170k), and the builder places it automatically. Trees and
    rocks cost $10 each to clear and are cleared automatically.
 4. At the destination, run the artery into a roundabout on the town's street line, then
-   "->1 T short" + "T4 2way stop 1" into the centre. The mod names the stop
-   `[passengers-N] unload` by itself.
+   "->1 T short" + "T4 2way stop 1" towards the centre, ending at the edge of the town as in
+   "Where a station goes", not at the centre. The mod names the stop `[passengers-N] unload`
+   by itself.
 
 ## Crossing existing track
 

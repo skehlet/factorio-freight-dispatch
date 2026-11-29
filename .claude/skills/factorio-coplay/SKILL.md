@@ -40,11 +40,11 @@ measured geometry; follow it, don't invent your own layouts.
    **Route files are throwaway:** they only fit one particular game, so `.gitignore` ignores
    everything in `routes/` except the `dunville-pineford.lua` example. Never commit them or
    un-ignore them (Steve's rule, 2026-11-29).
-   **Industry stops:** the stop track ends 74 tiles from the ring centre, and ending it at a
-   mine's or plant's centre runs into the site buildings (drills, generators; the plan reports
-   them as BLOCKED). Measure the buildings' bounding box first and pull the ring back so the
-   track ends a few tiles short of them but the stop is still inside the catchment ring (18
-   tiles for industries). Ashby needed 12 tiles back, Highwood 8.
+   **Stations:** place every stop by "Where a station goes" in `track-layout.md`: the track
+   ends at the approach edge of the site, never at its centre, so Steve can stamp his four
+   extra platforms (stop 2, 2a, 3, 3a) beside it. Towns: 20 to 21 tiles out, just outside the
+   house grid. Industries: 2 tiles past the buildings and at most 16 out. The plan prints a
+   `station` line per stop and refuses to build when a platform would be blocked or out of reach.
 3. **Test on a copy first.** Snapshot the live game (`/server-save claude-snap`, which goes to
    `%TEMP%\fd-host\data\saves`) and run a second server on it with its own write-data folder,
    game port 34199 and RCON 27016, `auto_pause` false. Run `run.ps1 -Action build -Port 27016`,
@@ -70,6 +70,14 @@ measured geometry; follow it, don't invent your own layouts.
   centre line. The plan prints what it will remove: about 42 straights per ring plus the
   artery signals that fall inside. Steve asked for shortcuts himself; otherwise show the plan
   and get his OK before removing his track.
+- **Moving a station or roundabout:** list the new nodes (`insert = true` on a roundabout that
+  slides along its trunk) and give `route.clear` boxes around the old ring, its exits and the
+  stop track; old pieces there that the plan doesn't reuse are removed, the stop too. An old
+  exit's signal left out on a trunk that stays needs a `signals_only = true` box (removing the
+  rails there would cut the trunk). Before building, record each old stop's name, train limit,
+  priority and wires (the mod renames a new stop after its site, so restore Steve's names and
+  limits afterwards). The build refuses while any train is in a box, so retry; a train parked
+  for good (no next stop) needs Steve.
 - **Checking a route:** `request_train_path{starts = {{rail = stop.connected_rail, direction = d}},
   goals = {{train_stop = other}}, type = "path", return_path = true}`, trying both directions.
   A bare stop entity in `goals` silently finds nothing when `starts` is given. Compare path

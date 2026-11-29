@@ -1,9 +1,10 @@
 <#
 Send the route builder to a Freight Dispatch server over RCON.
   .\tools\route\run.ps1 -Route routes\dunville-pineford.lua -Action plan [-Port 27015]
+  -Action check reports like plan but draws nothing.
 The route file must contain a Lua table: { route = {...}, signal_every = 68, announce = "..." }.
 #>
-param([Parameter(Mandatory = $true)][string]$Route, [ValidateSet("plan", "build")][string]$Action = "plan", [int]$Port = 27015)
+param([Parameter(Mandatory = $true)][string]$Route, [ValidateSet("plan", "build", "check")][string]$Action = "plan", [int]$Port = 27015)
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
 $bp = (Get-Content "$here\blueprints.lua" -Raw) -replace "(?m)^return\s*", ""
