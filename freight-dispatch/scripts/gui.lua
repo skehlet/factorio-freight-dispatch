@@ -7,74 +7,58 @@ function G.init(m) M = m end
 
 local HELP = [[
 [font=default-large-bold]How to play[/font]
-You run a railway. Towns and industries sit inside coloured rings across the map. Link them by rail and get paid for what you carry.
+You run a railway. Towns and industries sit inside colored rings on the map. Connect them by rail and get paid for what you carry.
 
-[font=default-bold]1. Serve a site.[/font] Build a train stop inside its ring (it's named after the site; in a town, after its number, see below). Overlapping rings share a stop. Towns keep a clear street cross through the centre for a downtown station, and never build next to your track.
-[font=default-bold]2. Run trains.[/font] On arrival, cargo the site accepts unloads at once. While waiting, cargo it produces loads.
-  [color=yellow]Pick-up:[/color] "Full cargo OR 30 seconds".  [color=yellow]Drop-off only:[/color] "Empty cargo" (never loads there).
-  Two-way passenger lines and loops: "Full cargo OR 30 seconds" at every town.
-[font=default-bold]3. Get paid.[/font] Amount x straight-line distance x cargo rate. Cargo must travel 60+ tiles, and slow trips pay less (passengers and mail lose value fastest).
-[font=default-bold]4. Grow.[/font] Industries level up as you ship from them. Towns grow only from goods. More output means more trains, so signalling matters.
-[font=default-bold]Destinations.[/font] Every town has a number and colour, shown after its name (e.g. Brookmoor [item=fd-passengers-3]), and so does each Spaceport. Passengers and mail pick where they're going as they board: one of the towns and Spaceports this train goes to (its schedule and interrupt targets, if it can reach them by rail), bigger towns more often. So a loop just runs, and everyone gets off at the right town. They ride as [item=fd-passengers-3] passengers to 3 and [item=fd-mail-3] mail to 3. If a train stops going where some riders are bound (you changed its schedule), they get off at the next town and wait there again.
-  A town's first stop is named [item=fd-passengers-3] unload and its second [item=fd-mail-3] unload, so one interrupt can dispatch any train: condition "Item count [virtual-signal=signal-item-parameter] > 0" (the item wildcard), target "[virtual-signal=signal-item-parameter] unload" with "Item count [virtual-signal=signal-item-parameter] = 0". Rename stops freely; delivery goes by the town's ring, not the name.
-[font=default-bold]Wagon filters.[/font] Middle-click wagon slots to filter them. A slot filtered to [item=fd-passengers] Passengers takes passengers to any destination, and [item=fd-mail] Mail any mail. If every slot of a wagon is filtered to one cargo, a wagon upgrade gives the new slots the same filter; otherwise they come unfiltered.
-[font=default-bold]5. Upgrade.[/font] The Shop sells fuel, bigger wagons, faster station crews, running shoes and (after your first rocket) industry. Each applies everywhere at once. Passengers and mail take ten times the room of other cargo: a wagon holds a tenth as many, and crews load a tenth as many per second. Fuel, station crews and running shoes each have two more tiers that unlock after your first rocket launch.
+[font=default-bold]Your first train[/font]
+1. Open the Shop and [color=yellow]Place[/color] a train stop inside each of your two towns' rings. Towns leave a clear street cross through the center for one.
+2. Lay rail between them (a loop or a line with a turnaround at each end), then place a locomotive and a cargo wagon.
+3. Give the train both town stops, each with "Full cargo OR 30 seconds", and switch it to automatic.
+Passengers and mail board at each town, ride to the other and pay when they get off.
 
-New sites are founded 280-700 tiles from your network and announced in chat, at most one every 4 to 7 minutes. Three things found them, each waiting until you connect what it last offered: the supply chain grows from the bottom up (coal mines, lumber camps and iron mines until your steel mills and factories have enough, then a steel mill, then a factory; about 3 iron mines and 2 coal mines per steel mill, 2 lumber camps per factory, and a coal mine per two power plants), a power plant appears once 3 of your served sites are outside every plant's reach, and a new town comes every 10 to 20 minutes. Contracts only name places you already serve.
-
-[font=default-bold]Supply chain window[/font] (HUD button) shows, for each cargo, what your served sites made, delivered and could use per second over the last 10 minutes, and whether anything runs short. [color=#ff6060]SHORT[/color] says why: not enough made, held back by an earlier cargo, a producer at full speed, or pickups that can't keep up (a full pile, or a site not visited every minute). [color=yellow]BACKED UP[/color] means a pile keeps filling up. "Next step" names the one fix that helps most, often a spare site to connect.
-
-[font=default-bold]Spaceport (end game)[/font] Reaching Railway Tycoon founds a Spaceport. From there, ranks come from rockets launched (all Spaceports together): 1, 5, 10, 20, 35 and 50, the last one wins the game. Each rocket needs colonists ([item=fd-passengers] passengers), [item=fd-mail] mail and [item=fd-goods] goods brought by train (normal fares), and cash. Assembly is paid as the cargo arrives (half the cargo aboard, half the rocket built), and a fully loaded rocket takes at least 3 minutes, so the faster your trains fill it, the more rockets you launch. Assembly waits whenever paying would take your cash below the reserve you set in the Spaceport window. Every launch adds a satellite: +1% town passengers and mail and +1% power plant supply radius, up to +50%. After your first (free) Spaceport you can buy more in the Spaceport window; each is founded at least 700 tiles from the others and builds its own rockets. The pad levels up after launches 3, 8, 15 and 25: bigger rockets, more cargo, higher cost. Site signals there output [virtual-signal=signal-P] colonists, [virtual-signal=signal-M] mail and [virtual-signal=signal-G] goods still needed, [virtual-signal=signal-T] minutes of assembly left once loaded and [virtual-signal=signal-C] your cash in $1,000s. Tip: filter some wagons to [item=fd-passengers] and some to [item=fd-mail], so a Spaceport train always brings both.
+[font=default-bold]How it works[/font]
+- On arrival, cargo the site accepts unloads at once; while waiting, cargo it makes loads.
+- Pay is amount x straight-line distance x cargo rate. Cargo must travel 60+ tiles, and slow trips pay less (passengers and mail lose value fastest).
+- Each town has a number, shown after its name: [item=fd-passengers-1] passengers to town 1, [item=fd-mail-1] mail to town 1. Riders pick a town this train goes to as they board, so a loop through several towns just works.
+- Drop-off only stops: use "Empty cargo", and nothing loads there.
+- Industries level up as you ship from them. Towns grow only from [item=fd-goods] goods.
+- The Shop sells faster fuel, bigger wagons, faster loading and running shoes. More tiers unlock after your first rocket.
+- Every ghost (Shop Place, blueprints, map view) builds instantly, from your inventory first, then cash. Deconstruction refunds 75%.
+- Locomotives refuel themselves. Idle trains cost nothing.
+- Trains and stops reveal the map. A Land survey (Shop) reveals where you're looking.
+- Click a site or contract to view it; Shift+click to travel there.
 
 [font=default-bold]Sites[/font]
-[item=fd-passengers] [font=default-bold]Town[/font]
-  Helped by: [item=fd-goods] goods (the only way to grow), power
-  Makes: [item=fd-passengers] passengers and [item=fd-mail] mail bound for other towns, more as it grows
-[item=fd-coal] [font=default-bold]Coal Mine[/font]
-  Helped by: regular pickups, levels, power
-  Makes: [item=fd-coal] coal for steel mills and power plants
-[item=fd-iron-ore] [font=default-bold]Iron Mine[/font]
-  Helped by: regular pickups, levels, power
-  Makes: [item=fd-iron-ore] iron ore for steel mills
-[item=fd-wood] [font=default-bold]Lumber Camp[/font]
-  Helped by: regular pickups, levels, power
-  Makes: [item=fd-wood] lumber for factories and power plants
-[item=fd-steel] [font=default-bold]Steel Mill[/font]
-  Needs: [item=fd-iron-ore] iron ore
-  Helped by: [item=fd-coal] coal (up to x2 with half a coal per ore), levels, power
-  Makes: [item=fd-steel] steel for factories
-[item=fd-goods] [font=default-bold]Factory[/font]
-  Needs: [item=fd-steel] steel
-  Helped by: [item=fd-wood] lumber (up to x2 with half a lumber per steel), levels, power
-  Makes: [item=fd-goods] goods for towns
-[item=fd-coal] [font=default-bold]Power Plant[/font]
-  Needs: [item=fd-coal] coal or [item=fd-wood] lumber (worth half). Burns 15 a second, holds 20 minutes
-  Makes: power, +25% for every site in its circle (350 tiles, wider each level). One plant per site, so spread them out
-Each level adds the base output again (mines) or 50 more processed per second (mills, factories). Mines make less ("service") until trains pick up regularly. Input piles hold 20,000: when full, trains keep the rest aboard, and a full output pile pauses the site. Nothing is wasted.
+[item=fd-passengers] [font=default-bold]Town[/font]: makes [item=fd-passengers] passengers and [item=fd-mail] mail. Grows from [item=fd-goods] goods.
+[item=fd-coal] [font=default-bold]Coal Mine[/font], [item=fd-iron-ore] [font=default-bold]Iron Mine[/font], [item=fd-wood] [font=default-bold]Lumber Camp[/font]: make raw cargo. Regular pickups keep them at full speed.
+[item=fd-steel] [font=default-bold]Steel Mill[/font]: [item=fd-iron-ore] ore to [item=fd-steel] steel. [item=fd-coal] Coal doubles output (half a coal per ore).
+[item=fd-goods] [font=default-bold]Factory[/font]: [item=fd-steel] steel to [item=fd-goods] goods. [item=fd-wood] Lumber doubles output (half a lumber per steel).
+[item=fd-coal] [font=default-bold]Power Plant[/font]: burns [item=fd-coal] coal or [item=fd-wood] lumber (worth half), 15 a second. +25% for every site in its circle.
+Levels add output. Input piles hold 20,000: when full, trains keep the rest aboard, and a full output pile pauses the site. Nothing is wasted.
 
-[font=default-bold]Building[/font]
-- Shop [color=yellow]Place[/color] puts a ghost in your cursor. Every ghost (blueprints and map view too) builds instantly, from your inventory first, then cash. Unaffordable ghosts wait for the money. Trees in the way cost a small fee.
-- Rails: straight $50, diagonal $100, curve $150. Deconstruction refunds 75%. The upgrade planner swaps rail and chain signals.
-- Locomotives refuel themselves at your expense. Idle trains cost nothing.
-- Trains and stops reveal the map around them. A Land survey (Shop) reveals the area you're looking at.
-- Click a site in the Supply chain window or a contract to view it. Shift+click to travel there.
+[font=default-bold]New sites[/font] appear 280-700 tiles from your network every 4 to 7 minutes, announced in chat: supply chain sites as your industries need them, a power plant when served sites lack power, and a town every 10 to 20 minutes. Contracts only name places you serve.
+
+[font=default-bold]Supply chain window[/font] (HUD) shows what each cargo made, delivered and could use over the last 10 minutes. [color=#ff6060]SHORT[/color] says why something runs short, [color=yellow]BACKED UP[/color] means a pile keeps filling, and "Next step" names the fix that helps most.
 
 [font=default-bold]Signals[/font]
-Rail signal: one train per block, place it where trains should wait. Chain signal: at junction entries and inside junctions, with a rail signal at each exit, so trains never stop inside a junction.
+Rail signal: one train per block, where trains should wait. Chain signal: at junction entries and inside junctions, with a rail signal at each exit, so trains never stop in a junction. The upgrade planner swaps one for the other.
 
-[font=default-bold]Circuits (optional)[/font]
-[item=fd-site-signals] Site signals (Shop), built inside a ring, outputs that site's piles every second, plus [virtual-signal=signal-P] population, [virtual-signal=signal-L] level or [virtual-signal=signal-F] fuel. Wire it with the red or green wire button (shortcut bar), then tick the stop's or signal's circuit option. Pick the freight item (with the small locomotive badge), not the vanilla one.
-- Full boost: enable a mill's ore stop while [item=fd-coal] Coal > 1000 (factory steel stop: [item=fd-wood] Lumber > 1000).
-- A disabled stop is skipped. To hold a train instead, close a rail signal before the stop.
-- Full loads only: enable a town's stop while [item=fd-passengers] Passengers > 400.
-[item=fd-decider] Decider combinator (Shop) combines conditions: box -> decider input, decider output -> stop. Output [virtual-signal=signal-red] = 1 when it should stop, and enable the stop while [virtual-signal=signal-red] = 0. For example, steel mill ore stop: [item=fd-iron-ore] Iron ore > 15000 OR [item=fd-coal] Coal < 1000.
-[item=fd-arithmetic] Arithmetic combinator (Shop) does maths on signals. Stop priority only goes from 0 to 255 (higher wins, then the nearest), so to send trains to the busiest town, output [item=fd-passengers] Passengers / 2 as [virtual-signal=signal-W], wire it to every same-named stop and tick "Set priority" with [virtual-signal=signal-W].
-[item=fd-selector] Selector combinator (Shop). The item wildcard picks the first destination over its threshold (the lowest number), not the one with most riders. To send trains where most riders aboard are going, at each town stop:
-- Tick "Read train contents" and "Send to train". Red wire: stop -> selector input, set to "Select input", sort descending, index 0.
-- Green wire: selector output -> [item=fd-arithmetic] arithmetic input, [virtual-signal=signal-each] + 1000000 -> [virtual-signal=signal-each]; arithmetic output -> stop (green).
-- Interrupt: "Circuit condition [virtual-signal=signal-signal-parameter] > 500000" (the signal wildcard; the item wildcard doesn't work in circuit conditions) AND "Destination not full [virtual-signal=signal-signal-parameter] unload", target "[virtual-signal=signal-signal-parameter] unload". Put it above your item wildcard interrupts, which stay as the fallback when that stop is full.
-- Keep the stop -> selector wire free of anything else (Site signals there would add its piles). Each stop a train waits at needs its own selector and arithmetic.
-- Spaceport riders win the selector even while the pad's stop is closed, and the train then falls back. To leave them out, add a [item=constant-combinator] Constant combinator (Shop) on the stop -> selector wire with -1000000 for each Spaceport's colonists and mail (e.g. [item=fd-passengers-17] and [item=fd-mail-17]). Your Spaceport interrupts above still take them there when the pad needs them.
+[font=default-bold]Spaceport (end game)[/font]
+Reaching Railway Tycoon founds a Spaceport. After that, ranks come from rockets launched; 50 wins. Each rocket needs colonists ([item=fd-passengers] passengers), [item=fd-mail] mail and [item=fd-goods] goods by train, plus cash (never below the reserve you set). It launches as soon as it's loaded and paid, at least 3 minutes. Each launch adds a satellite: +1% town passengers and mail and power plant reach, up to +50%. You can have up to 4 Spaceports.
+
+[font=default-large-bold]Advanced tips[/font]
+[font=default-bold]Wagon filters.[/font] Middle-click wagon slots to filter them. A slot filtered to [item=fd-passengers] Passengers or [item=fd-mail] Mail takes any destination. At a Spaceport, filter some wagons to each so a train always brings both.
+[font=default-bold]Rerouting.[/font] If you change a schedule, riders the train no longer serves get off at the next town. Stops can be renamed freely: delivery goes by ring, not name.
+[font=default-bold]Interrupts.[/font] A town's first stop is named [item=fd-passengers-1] unload and its second [item=fd-mail-1] unload, so one interrupt can dispatch any train: "Item count [virtual-signal=signal-item-parameter] > 0" (the item wildcard), target "[virtual-signal=signal-item-parameter] unload" until "Item count [virtual-signal=signal-item-parameter] = 0". It picks the lowest-numbered town first.
+[font=default-bold]Circuits.[/font] [item=fd-site-signals] Site signals, built in a ring, output the site's piles plus [virtual-signal=signal-P] population, [virtual-signal=signal-L] level or [virtual-signal=signal-F] fuel (at a Spaceport: cargo still needed). Wire it to a stop or rail signal. Pick freight items (with the small locomotive badge), not vanilla ones.
+- Full boost: enable a mill's ore stop while [item=fd-coal] Coal > 1000.
+- Full loads: enable a town stop while [item=fd-passengers] Passengers > 400.
+- A disabled stop is skipped. To hold a train, close a rail signal before the stop.
+[item=fd-decider] Decider: combine conditions, output [virtual-signal=signal-red] = 1, and enable the stop while [virtual-signal=signal-red] = 0.
+[item=fd-arithmetic] Arithmetic: stop priority is 0 to 255, so output [item=fd-passengers] Passengers / 2 as [virtual-signal=signal-W] and tick "Set priority" to send trains to the busiest town.
+[item=fd-selector] Selector: send trains where most riders aboard are going, instead of the lowest number.
+- Stop: "Read train contents" and "Send to train". Red: stop -> selector (select input, descending, index 0). Green: selector -> arithmetic ([virtual-signal=signal-each] + 1000000) -> stop.
+- Interrupt: "Circuit [virtual-signal=signal-signal-parameter] > 500000" (the signal wildcard) AND "Destination not full [virtual-signal=signal-signal-parameter] unload", target "[virtual-signal=signal-signal-parameter] unload", above your item wildcard interrupt.
+- To skip Spaceports, add a [item=constant-combinator] Constant combinator on the red wire with -1000000 for their colonists and mail.
 ]]
 
 local function hud(player)
@@ -239,14 +223,16 @@ local function build_shop(player)
     local pf = inner.add({ type = "flow", direction = "horizontal" })
     pf.style.vertical_align = "center"
     pf.add({ type = "sprite", sprite = "item/rocket-silo" })
-    local pl = pf.add({ type = "label", caption = "Spaceport: [color=yellow]" .. #M.spaceports() .. " built[/color]" })
+    local pl = pf.add({ type = "label", caption = "Spaceport: [color=yellow]" .. #M.spaceports() .. " of " .. C.DEST_PADS .. " built[/color]" })
     pl.style.minimal_width = 230
     local pending = (storage.pads_pending or 0) > 0
-    local price = M.pad_price()
-    local pb = pf.add({ type = "button", caption = pending and "Choosing a site..." or ("Buy another (" .. M.money_str(price) .. ")"),
-      tags = { fd = "buy_pad" },
-      tooltip = "Founded somewhere on the map, at least " .. M.fmt(C.SPACEPORT.pad_min_dist) .. " tiles from your other Spaceports. It builds its own rockets; satellites are shared." })
-    pb.enabled = not pending and storage.money >= price
+    if pending or not M.pads_maxed() then
+      local price = M.pad_price()
+      local pb = pf.add({ type = "button", caption = pending and "Choosing a site..." or ("Buy another (" .. M.money_str(price) .. ")"),
+        tags = { fd = "buy_pad" },
+        tooltip = "Founded somewhere on the map, at least " .. M.fmt(C.SPACEPORT.pad_min_dist) .. " tiles from your other Spaceports. It builds its own rockets; satellites are shared. Up to " .. C.DEST_PADS .. " in all." })
+      pb.enabled = not pending and storage.money >= price
+    end
   end
   inner.add({ type = "line" })
   inner.add({ type = "button", caption = "Sell back shop items in my inventory (75%)", tags = { fd = "sell" } })
@@ -494,13 +480,15 @@ local function build_pad(player)
     math.floor(C.SPACEPORT.satellite * 100 + 0.5) .. "% per launch, up to +" .. math.floor(C.SPACEPORT.satellite_cap * 100) .. "%).[/color]" })
   info.style.single_line = false
   info.style.maximal_width = 540
-  inner.add({ type = "line" })
   local pending = (storage.pads_pending or 0) > 0
-  local price = M.pad_price()
-  local bb = inner.add({ type = "button", caption = pending and "New Spaceport: choosing a site..." or ("Buy another Spaceport (" .. M.money_str(price) .. ")"),
-    tags = { fd = "buy_pad" },
-    tooltip = "Founded somewhere on the map, at least " .. M.fmt(C.SPACEPORT.pad_min_dist) .. " tiles from your other Spaceports. It builds its own rockets; satellites are shared." })
-  bb.enabled = not pending and storage.money >= price
+  if pending or not M.pads_maxed() then
+    inner.add({ type = "line" })
+    local price = M.pad_price()
+    local bb = inner.add({ type = "button", caption = pending and "New Spaceport: choosing a site..." or ("Buy another Spaceport (" .. M.money_str(price) .. ")"),
+      tags = { fd = "buy_pad" },
+      tooltip = "Founded somewhere on the map, at least " .. M.fmt(C.SPACEPORT.pad_min_dist) .. " tiles from your other Spaceports. It builds its own rockets; satellites are shared. Up to " .. C.DEST_PADS .. " in all." })
+    bb.enabled = not pending and storage.money >= price
+  end
 end
 
 local function build_help(player)

@@ -104,6 +104,11 @@ function M.pad_price()
   return p[math.min(n, #p)] * 2 ^ math.max(0, n - #p)
 end
 
+-- 0.11.1: at most C.DEST_PADS Spaceports (one per destination number), counting one being founded
+function M.pads_maxed()
+  return #M.spaceports() + (storage.pads_pending or 0) >= C.DEST_PADS
+end
+
 local function pad_need(site)
   return C.SPACEPORT.levels[math.min(site.level, #C.SPACEPORT.levels)]
 end
@@ -2293,6 +2298,10 @@ function M.buy_pad(player)
     out.print("[color=yellow]A Spaceport is already being founded.[/color]")
     return false
   end
+  if M.pads_maxed() then
+    out.print("[color=yellow]You have all " .. C.DEST_PADS .. " Spaceports. That's the limit.[/color]")
+    return false
+  end
   local price = M.pad_price()
   if not spend(price) then
     out.print("[color=red]A new Spaceport costs " .. M.money_str(price) .. ". Not enough money.[/color]")
@@ -3394,7 +3403,7 @@ remote.add_interface("freight_dispatch", {
     for _, s in pairs(M.spaceports()) do
       table.insert(out, { id = s.id, name = s.name, x = s.x, y = s.y, level = s.level, launches = s.launches, status = M.site_status(s), detail = M.site_detail(s) })
     end
-    return { pads = out, bought = storage.pads_bought or 0, pending = storage.pads_pending or 0, price = M.pad_price(), rockets = storage.rockets or 0, sat = sat_mult() }
+    return { pads = out, bought = storage.pads_bought or 0, pending = storage.pads_pending or 0, max = C.DEST_PADS, maxed = M.pads_maxed(), price = M.pad_price(), rockets = storage.rockets or 0, sat = sat_mult() }
   end,
   buy_pad = function() return M.buy_pad(nil) end,
   set_pad_reserve = function(i) storage.pad_reserve = i end,

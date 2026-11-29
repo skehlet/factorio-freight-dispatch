@@ -103,7 +103,7 @@ C.SHOP = {
   { item = "landfill", ghost = true, note = "Fill in water to build across lakes." },
   { item = "fd-site-signals", ghost = true, note = "Build in a site's ring: outputs its stockpile as circuit signals. Wire it to a stop or rail signal (see Help)." },
   { item = "fd-decider", ghost = true, note = "Needs no power. Combine conditions with AND/OR, e.g. Steel > 15000 OR Lumber < 1000 (see Help)." },
-  { item = "fd-arithmetic", ghost = true, note = "Needs no power. Does maths on signals, e.g. Passengers / 2 to set a stop's priority (see Help)." },
+  { item = "fd-arithmetic", ghost = true, note = "Needs no power. Does math on signals, e.g. Passengers / 2 to set a stop's priority (see Help)." },
   { item = "constant-combinator", ghost = true, note = "Needs no power. Outputs fixed signals, e.g. -1,000,000 for Spaceport riders so a selector ignores them (see Help)." },
   { item = "fd-selector", ghost = true, note = "Needs no power. Picks the biggest signal, e.g. send trains where most riders aboard are going (see Help)." },
 }
