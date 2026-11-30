@@ -191,6 +191,27 @@ local function sweep(area, types)
 end
 local WITH_STOPS = { "train-stop" }
 for _, t in pairs(RAILS) do WITH_STOPS[#WITH_STOPS + 1] = t end
+-- An inserted ring's sweep reaches 47 tiles out, but a short exit ends at 24: without a leg on
+-- that side the old artery between the tip and the neighbouring ring (and that ring's exit
+-- signal) would be swept away. Require the leg.
+for i, node in pairs(route.nodes) do
+  if node.insert then
+    for _, st in pairs(node.stamps) do
+      if st[1] == "exit2short" then
+        local has = false
+        for _, l in pairs(route.legs) do
+          local o = (l.from == i and route.nodes[l.to]) or (l.to == i and route.nodes[l.from])
+          if o then
+            local dx, dy = o.x - node.x, o.y - node.y
+            local d = (dx > 0 and 1) or (dx < 0 and 3) or (dy > 0 and 2) or 0
+            if d == st[2] then has = true end
+          end
+        end
+        if not has then problem(("inserted ring %d,%d has a short exit facing %d with no leg there; add the neighbouring ring and a leg, or the sweep cuts the artery"):format(node.x, node.y, st[2])) end
+      end
+    end
+  end
+end
 for _, node in pairs(route.nodes) do
   if node.insert then sweep({ { node.x - 47, node.y - 47 }, { node.x + 47, node.y + 47 } }, RAILS) end
 end
