@@ -81,6 +81,13 @@ measured geometry; follow it, don't invent your own layouts.
   priority and wires (the mod renames a new stop after its site, so restore Steve's names and
   limits afterwards). The build refuses while any train is in a box, so retry; a train parked
   for good (no next stop) needs Steve.
+- **Moving a station Steve has built on** (extra platforms, wired combinators): don't rebuild
+  it, shift it. `.\tools\route\shift.ps1 -X0 -Y0 -X1 -Y1 -Dx -Dy [-Apply]` moves every rail,
+  signal, stop and combinator in the box by an even offset and keeps names, limits, priority,
+  control behaviour and wires (dry run without `-Apply`; refuses while a train is in the box).
+  Then add the new exits with the builder. Maplemouth moved 4 east this way on 2026-11-29.
+- **Finding where mesh helps:** `tools\route\detours.lua` lists every scheduled trip's path
+  length against its grid distance, worst first.
 - **Checking a route:** `request_train_path{starts = {{rail = stop.connected_rail, direction = d}},
   goals = {{train_stop = other}}, type = "path", return_path = true}`, trying both directions.
   A bare stop entity in `goals` silently finds nothing when `starts` is given. Compare path
