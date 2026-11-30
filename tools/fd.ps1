@@ -115,7 +115,7 @@ if ($Mode -eq "test") {
   if ($Ticks -eq 0) { $Ticks = 1200 }
   Copy-Item "$root\tools\fd-debug" "$mods\fd-debug" -Recurse
   Copy-Item "$userData\mods\*.zip" $mods   # the user's other mods (flib, EditorExtensions)
-  '{"mods":[{"name":"base","enabled":true},{"name":"flib","enabled":true},{"name":"EditorExtensions","enabled":true},{"name":"freight-dispatch","enabled":true},{"name":"fd-debug","enabled":true}]}' |
+  '{"mods":[{"name":"base","enabled":true},{"name":"flib","enabled":true},{"name":"EditorExtensions","enabled":true},{"name":"further-zoom","enabled":true},{"name":"freight-dispatch","enabled":true},{"name":"fd-debug","enabled":true}]}' |
     Set-Content "$mods\mod-list.json" -Encoding ascii
   if (-not $Save) { $Save = (Get-ChildItem "$userData\saves" -Filter *.zip | Sort-Object LastWriteTime -Descending | Select-Object -First 1).Name }
   "Inspecting save: $Save"

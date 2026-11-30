@@ -1730,6 +1730,21 @@ local function service_train(train)
           if s > 0 then table.insert(offers, { site = site, item = item, avail = s, to = to }) end
         end
       end
+      -- 0.12.1 (Steve: Spaceports all waiting for mail): an even budget split isn't enough when
+      -- free slots are the limit. A full train on a long loop frees only a few slots per stop,
+      -- and whichever cargo was offered first (always passengers) took them all, so trains ran
+      -- at 40 passengers per letter and towns sat at their mail cap. The cargo this wagon holds
+      -- least of now goes first (ties at random); it's limited by its own stock, so mail can't
+      -- crowd passengers out for long either.
+      if #offers > 1 then
+        local aboard = {}
+        for _, it in pairs(inv.get_contents()) do
+          local b = C.base(it.name)
+          aboard[b] = (aboard[b] or 0) + it.count
+        end
+        for _, o in ipairs(offers) do o.order = (aboard[o.item] or 0) + rand() * 0.5 end
+        table.sort(offers, function(p, q) return p.order < q.order end)
+      end
       for _ = 1, 4 do
         if budget <= 0 or #offers == 0 then break end
         local share = math.max(1, math.floor(budget / #offers))
